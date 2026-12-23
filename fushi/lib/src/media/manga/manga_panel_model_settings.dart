@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:fushi/src/utils/state_resource_scope.dart';
+import 'package:fushi/src/asr_host/gpu_fallback_text.dart';
 import 'package:fushi/src/media/manga/manga_panel_model_service.dart';
 import 'package:fushi/src/utils/components/glass/fushi_icon.dart';
 import 'package:fushi/i18n/strings.g.dart';
@@ -50,7 +51,9 @@ class _MangaPanelModelSettingsState extends State<MangaPanelModelSettings>
 
   Future<void> _refresh() async {
     final MangaPanelModelStatus status = await mangaPanelModelStatus();
-    if (mounted) setState(() => _status = status);
+    if (!mounted) return;
+    setState(() => _status = status);
+    if (status.available) unawaited(probeMangaPanelBackendStatus());
   }
 
   void _downloadModel() {
@@ -112,57 +115,66 @@ class _MangaPanelModelSettingsState extends State<MangaPanelModelSettings>
   Widget build(BuildContext context) {
     final MangaPanelModelStatus? status = _status;
     final bool verified = status?.available ?? false;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: <Widget>[
-        FushiListItem(
-          // 裸 ListTile 会被 MD3 守卫（m3e_design_system_static_test）判违规：
-          // 普通页面 chrome 一律走共享组件，本仓把 ListTile 整体收口到了它。
-          title: Text(t.settings_manga_panel_model_title),
-          subtitle: Text(
-            _busy
-                ? t.manga_panel_model_downloading_bytes(bytes: '$_received')
-                : status?.error ??
-                      (verified
-                          ? t.manga_panel_model_ready
-                          : t.manga_panel_model_missing),
-          ),
-          trailing: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: <Widget>[
-              if (verified)
-                FushiIconButtonControl(
-                  tooltip: t.manga_panel_model_delete,
-                  onPressed: _busy ? null : _deleteModel,
-                  icon: const FushiIcon(Icons.delete_outline),
-                ),
-              if (_busy)
-                FushiTextButton(
-                  onPressed: () => unawaited(cancelMangaPanelModelDownload()),
-                  child: Text(t.dialog_cancel),
-                ),
-              FushiFilledButton(
-                onPressed: _busy || verified ? null : _downloadModel,
-                child: Text(
-                  _busy
-                      ? t.manga_panel_model_downloading
-                      : t.manga_panel_model_download,
+    return ValueListenableBuilder<MangaPanelBackendStatus?>(
+      valueListenable: mangaPanelBackendStatus,
+      builder: (BuildContext context, MangaPanelBackendStatus? backend, _) {
+        final String baseSubtitle = _busy
+            ? t.manga_panel_model_downloading_bytes(bytes: '$_received')
+            : status?.error ??
+                  (verified
+                      ? t.manga_panel_model_ready
+                      : t.manga_panel_model_missing);
+        final String subtitle = verified && !_busy && backend != null
+            ? '$baseSubtitle · ${onnxBackendStatusLine(provider: backend.effective, fallbackReason: backend.fallbackReason, detail: backend.detail, missingRuntime: backend.missingRuntime)}'
+            : baseSubtitle;
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            FushiListItem(
+              // 裸 ListTile 会被 MD3 守卫（m3e_design_system_static_test）判违规：
+              // 普通页面 chrome 一律走共享组件，本仓把 ListTile 整体收口到了它。
+              title: Text(t.settings_manga_panel_model_title),
+              subtitle: Text(subtitle),
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  if (verified)
+                    FushiIconButtonControl(
+                      tooltip: t.manga_panel_model_delete,
+                      onPressed: _busy ? null : _deleteModel,
+                      icon: const FushiIcon(Icons.delete_outline),
+                    ),
+                  if (_busy)
+                    FushiTextButton(
+                      onPressed: () =>
+                          unawaited(cancelMangaPanelModelDownload()),
+                      child: Text(t.dialog_cancel),
+                    ),
+                  FushiFilledButton(
+                    onPressed: _busy || verified ? null : _downloadModel,
+                    child: Text(
+                      _busy
+                          ? t.manga_panel_model_downloading
+                          : t.manga_panel_model_download,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            if (_busy)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: FushiLinearProgressIndicator(
+                  value:
+                      kMangaPanelModelBytes == null ||
+                          kMangaPanelModelBytes! <= 0
+                      ? null
+                      : (_received / kMangaPanelModelBytes!).clamp(0.0, 1.0),
                 ),
               ),
-            ],
-          ),
-        ),
-        if (_busy)
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: FushiLinearProgressIndicator(
-              value:
-                  kMangaPanelModelBytes == null || kMangaPanelModelBytes! <= 0
-                  ? null
-                  : (_received / kMangaPanelModelBytes!).clamp(0.0, 1.0),
-            ),
-          ),
-      ],
+          ],
+        );
+      },
     );
   }
 }

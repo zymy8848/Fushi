@@ -40,6 +40,7 @@ import 'package:fushi/src/asr_host/asr_model_assets.dart'
     show AsrPackAsset, asrAssetIdFor;
 import 'package:fushi/src/asr_host/asr_model_catalog.dart';
 import 'package:fushi/src/asr_host/gpu_acceleration.dart';
+import 'package:fushi/src/asr_host/gpu_fallback_text.dart';
 import 'package:fushi/src/model_assets/app_model_assets.dart';
 import 'package:fushi/src/asr_host/gpu_runtime_pack.dart';
 import 'package:fushi/src/media/audiobook/asr_local_model_dialog.dart';
@@ -565,6 +566,10 @@ class _AsrTranscribeSheetState extends State<AsrTranscribeSheet> {
   /// 选中的 GPU 环境已装好，但本进程绑定的是另一份 ORT core：重启后生效。
   bool _gpuRestartRequired = false;
 
+  /// Windows 上最近一次 GPU 环境状态与可用显存预算（用于解释为何落回 CPU）。
+  GpuAccelerationStatus? _gpuStatus;
+  int? _vramBudgetBytes;
+
   // 转录进度。
   AsrRunningTranscription? _running;
   StreamSubscription<AsrTranscribeEvent>? _runSub;
@@ -741,7 +746,10 @@ class _AsrTranscribeSheetState extends State<AsrTranscribeSheet> {
           ? null
           : readAsrCoverageSidecarSync(finished);
       final GpuRuntimeOffer? gpuOffer = await _probeGpuOffer(plan);
-      final bool restart = gpuOffer == null && await _probeGpuRestart(plan);
+      final GpuAccelerationStatus? gpuStatus = await _probeGpuStatus(plan);
+      final bool restart =
+          gpuOffer == null && (gpuStatus?.restartRequired ?? false);
+      final int? vramBudget = await _probeVramBudget(plan);
       // 等待期间用户又切了语言 / 加速：这份结果已经过期，丢掉（新一轮
       // _refreshPlan 会带着新选项再来）。
       if (language != _language || preference != _preference) return;
@@ -752,6 +760,8 @@ class _AsrTranscribeSheetState extends State<AsrTranscribeSheet> {
           _plan = plan;
           _gpuOffer = gpuOffer;
           _gpuRestartRequired = restart;
+          _gpuStatus = gpuStatus;
+          _vramBudgetBytes = vramBudget;
           if (plan.availableProviders.isNotEmpty) {
             _knownGpuProviders = plan.availableProviders;
           }
@@ -762,6 +772,8 @@ class _AsrTranscribeSheetState extends State<AsrTranscribeSheet> {
         _plan = plan;
         _gpuOffer = gpuOffer;
         _gpuRestartRequired = restart;
+        _gpuStatus = gpuStatus;
+        _vramBudgetBytes = vramBudget;
         if (plan.availableProviders.isNotEmpty) {
           _knownGpuProviders = plan.availableProviders;
         }
@@ -945,21 +957,36 @@ class _AsrTranscribeSheetState extends State<AsrTranscribeSheet> {
     return AsrAccelerationPreference.auto;
   }
 
-  /// 选中的 GPU 环境已装好却没在本进程生效（ORT 已绑定了另一份 core）。
-  Future<bool> _probeGpuRestart(AsrTranscribePlan plan) async {
+  /// 查询 Windows GPU 环境状态（含是否需重启生效与不可用原因）。
+  Future<GpuAccelerationStatus?> _probeGpuStatus(AsrTranscribePlan plan) async {
     if (defaultTargetPlatform != TargetPlatform.windows ||
         !isGpuRuntimeSupported ||
-        !plan.modelReady ||
         _systemSpeech ||
+        _cloudEngine ||
         _preference == AsrAccelerationPreference.cpuOnly) {
-      return false;
+      return null;
     }
     try {
-      return (await gpuAccelerationStatus()).restartRequired;
+      return await gpuAccelerationStatus();
     } on Object catch (error) {
       debugPrint('[Fushi] GPU status check failed: $error');
-      return false;
+      return null;
     }
+  }
+
+  /// 查询带显存门槛的模型包在本机上的显存预算，便于在退回 CPU (int8) 时给出精确对比。
+  Future<int?> _probeVramBudget(AsrTranscribePlan plan) async {
+    if (defaultTargetPlatform != TargetPlatform.windows ||
+        !isGpuRuntimeSupported ||
+        _systemSpeech ||
+        _cloudEngine ||
+        plan.expectedProvider != OnnxExecutionProvider.cpu ||
+        plan.availableProviders.isEmpty) {
+      return null;
+    }
+    final AsrModelPack pack = asrModelPackFor(plan.language, profile: _profile);
+    if (pack.fp32GpuMinBudgetBytes == null) return null;
+    return queryWindowsGpuMemoryBudgetBytes();
   }
 
   /// 只补 GPU 环境（模型已就绪），走和模型下载同一个进度阶段。
@@ -1540,6 +1567,7 @@ class _AsrTranscribeSheetState extends State<AsrTranscribeSheet> {
             ..writeln()
             ..write(t.audiobook_transcribe_model_discarded);
         }
+        _appendCpuReasonHint(sb, plan);
         _appendProbeHint(sb, plan);
         return sb.toString();
       case _Phase.downloading:
@@ -1587,6 +1615,11 @@ class _AsrTranscribeSheetState extends State<AsrTranscribeSheet> {
             ..writeln()
             ..write(t.audiobook_transcribe_gpu_restart);
         }
+        _appendCpuReasonHint(
+          sb,
+          plan,
+          suppressRuntimeNotice: offer != null || _gpuRestartRequired,
+        );
         _appendProbeHint(sb, plan);
         return sb.toString();
       case _Phase.loading:
@@ -1709,6 +1742,27 @@ class _AsrTranscribeSheetState extends State<AsrTranscribeSheet> {
     sb
       ..writeln()
       ..write(t.audiobook_transcribe_probe_failed_hint);
+  }
+
+  /// 计划落在 CPU 时追加可读原因（显存预算不足 / 盘上只有 int8 / 驱动过旧 / macOS 默认 CPU）。
+  void _appendCpuReasonHint(
+    StringBuffer sb,
+    AsrTranscribePlan? plan, {
+    bool suppressRuntimeNotice = false,
+  }) {
+    if (plan == null || _runRemote || _cloudEngine || _systemSpeech) return;
+    final String? hint = asrCpuSelectionHint(
+      plan: plan,
+      pack: asrModelPackFor(plan.language, profile: _profile),
+      preference: _preference,
+      isMacOS: defaultTargetPlatform == TargetPlatform.macOS,
+      gpuStatus: suppressRuntimeNotice ? null : _gpuStatus,
+      vramBudgetBytes: _vramBudgetBytes,
+    );
+    if (hint == null) return;
+    sb
+      ..writeln()
+      ..write(hint);
   }
 
   /// 阶段轨五格（纯由弹层状态推出）。匹配正文 / 入库发生在「使用字幕」之后的

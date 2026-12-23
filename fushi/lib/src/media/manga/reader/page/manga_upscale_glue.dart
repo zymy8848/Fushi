@@ -15,6 +15,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:fushi/i18n/strings.g.dart';
+import 'package:fushi/src/asr_host/gpu_fallback_text.dart';
 import 'package:fushi/src/media/manga/mihon/manga_page_provider.dart';
 import 'package:fushi/src/media/manga/mihon/online_manga_reader_session.dart';
 import 'package:fushi/src/media/manga/reader/manga_page_fit.dart'
@@ -235,14 +236,34 @@ class MangaUpscaleGlue {
 
   void _onNotice(MangaUpscaleNotice notice) {
     if (!_host.upscaleHostAlive) return;
+    final MangaUpscaleActivation? active = _upscale?.active;
     switch (notice) {
       case MangaUpscaleNotice.downloading:
         FushiToast.show(msg: t.manga_reader_ai_upscale_downloading);
       case MangaUpscaleNotice.lightOnly:
-        FushiToast.show(msg: t.manga_reader_ai_upscale_light_only);
+        final String msg = active?.fallbackReason != null
+            ? t.manga_reader_ai_upscale_light_only_reason(
+                reason: gpuFallbackReasonText(
+                  active!.fallbackReason!,
+                  detail: active.fallbackDetail,
+                  missingRuntime: active.missingRuntime,
+                ),
+              )
+            : t.manga_reader_ai_upscale_light_only;
+        FushiToast.show(msg: msg);
       case MangaUpscaleNotice.cpuFallback:
-        // 详细退回原因 toast 文案随后续 UI 透明化 PR 补齐，此处保持 switch 完备。
-        break;
+        if (active?.fallbackReason != null) {
+          FushiToast.show(
+            msg: t.manga_reader_ai_upscale_cpu_fallback(
+              reason: gpuFallbackReasonText(
+                active!.fallbackReason!,
+                detail: active.fallbackDetail,
+                missingRuntime: active.missingRuntime,
+              ),
+            ),
+            severity: ToastSeverity.warning,
+          );
+        }
       case MangaUpscaleNotice.unavailable:
         FushiToast.show(
           msg: t.manga_reader_ai_upscale_unavailable,
