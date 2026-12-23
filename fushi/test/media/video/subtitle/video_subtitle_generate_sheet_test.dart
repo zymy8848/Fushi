@@ -11,7 +11,8 @@ import 'package:fushi/i18n/strings.g.dart';
 import 'package:fushi/src/utils/components/fushi_material_components.dart'
     show FushiModalSheetFrame;
 import 'package:fushi/src/utils/components/glass/fushi_glass_buttons.dart';
-import 'package:fushi_asr_core/asr_core.dart' show AsrAudioProfile;
+import 'package:fushi_asr_core/asr_core.dart'
+    show AsrAudioProfile, AsrTranscribePlan;
 import 'package:fushi_engine/model_assets/model_asset_manager.dart';
 import 'package:fushi_core/fushi_core.dart';
 import 'package:fushi_engine/ai/ai_provider_config.dart';
@@ -111,6 +112,12 @@ class _DownloadingAsr implements VideoSubtitleAsrModelPort {
   }) async => false;
 
   @override
+  Future<AsrTranscribePlan?> plan({
+    VideoSubtitleLanguage language = VideoSubtitleLanguage.japanese,
+    AsrAudioProfile audioProfile = AsrAudioProfile.mixedAudio,
+  }) async => null;
+
+  @override
   Stream<ModelAssetProgress> download({
     VideoSubtitleLanguage language = VideoSubtitleLanguage.japanese,
     AsrAudioProfile audioProfile = AsrAudioProfile.mixedAudio,
@@ -136,6 +143,12 @@ class _PerLanguageAsr implements VideoSubtitleAsrModelPort {
     VideoSubtitleLanguage language = VideoSubtitleLanguage.japanese,
     AsrAudioProfile audioProfile = AsrAudioProfile.mixedAudio,
   }) async => false;
+
+  @override
+  Future<AsrTranscribePlan?> plan({
+    VideoSubtitleLanguage language = VideoSubtitleLanguage.japanese,
+    AsrAudioProfile audioProfile = AsrAudioProfile.mixedAudio,
+  }) async => null;
 
   @override
   Stream<ModelAssetProgress> download({

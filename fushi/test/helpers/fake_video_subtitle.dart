@@ -5,7 +5,8 @@ import 'dart:io';
 
 import 'package:fushi/src/media/video/subtitle/app_video_subtitle_service.dart';
 import 'package:fushi/src/media/video/subtitle/video_subtitle_model_ports.dart';
-import 'package:fushi_asr_core/asr_core.dart' show AsrAudioProfile;
+import 'package:fushi_asr_core/asr_core.dart'
+    show AsrAudioProfile, AsrTranscribePlan;
 import 'package:fushi_engine/ai/ai_provider_config.dart';
 import 'package:fushi_engine/ai/web_knowledge.dart';
 import 'package:fushi_engine/ai/web_search.dart';
@@ -99,6 +100,12 @@ class ReadyModels implements VideoSubtitleAsrModelPort, VideoSubtitleMossPort {
     VideoSubtitleLanguage language = VideoSubtitleLanguage.japanese,
     AsrAudioProfile audioProfile = AsrAudioProfile.mixedAudio,
   }) async => true;
+
+  @override
+  Future<AsrTranscribePlan?> plan({
+    VideoSubtitleLanguage language = VideoSubtitleLanguage.japanese,
+    AsrAudioProfile audioProfile = AsrAudioProfile.mixedAudio,
+  }) async => null;
 
   @override
   Stream<ModelAssetProgress> download({

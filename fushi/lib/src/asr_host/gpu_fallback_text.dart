@@ -165,7 +165,9 @@ String? asrCpuSelectionHint({
     return t.gpu_fallback_macos_coreml_optin;
   }
   // 4. Windows 上没有 GPU EP：用共享诊断说明（未装运行时 / 需重启 / 驱动太旧 / 已关闭等）。
-  if (gpuStatus != null && gpuStatus.supportedPlatform && gpuStatus.active == null) {
+  if (gpuStatus != null &&
+      gpuStatus.supportedPlatform &&
+      gpuStatus.active == null) {
     final (
       :GpuFallbackReason reason,
       :String? detail,

@@ -336,12 +336,15 @@ selectMangaPanelProviders({
   );
 }
 
-Future<({
-  List<OcrExecutionProvider> providers,
-  GpuFallbackReason? cpuReason,
-  String? detail,
-  GpuRuntimeKind? missingRuntime,
-})> _resolvePanelProviders(OcrSessionFactory factory) async {
+Future<
+  ({
+    List<OcrExecutionProvider> providers,
+    GpuFallbackReason? cpuReason,
+    String? detail,
+    GpuRuntimeKind? missingRuntime,
+  })
+>
+_resolvePanelProviders(OcrSessionFactory factory) async {
   Set<OcrExecutionProvider> available = const <OcrExecutionProvider>{};
   String? probeError;
   if (Platform.isWindows || Platform.isLinux) {

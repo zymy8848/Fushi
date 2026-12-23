@@ -984,10 +984,7 @@ class _AsrTranscribeSheetState extends State<AsrTranscribeSheet> {
         plan.availableProviders.isEmpty) {
       return null;
     }
-    final AsrModelPack pack = asrModelPackFor(
-      plan.language,
-      profile: _profile,
-    );
+    final AsrModelPack pack = asrModelPackFor(plan.language, profile: _profile);
     if (pack.fp32GpuMinBudgetBytes == null) return null;
     return queryWindowsGpuMemoryBudgetBytes();
   }
@@ -1618,7 +1615,11 @@ class _AsrTranscribeSheetState extends State<AsrTranscribeSheet> {
             ..writeln()
             ..write(t.audiobook_transcribe_gpu_restart);
         }
-        _appendCpuReasonHint(sb, plan, suppressRuntimeNotice: offer != null || _gpuRestartRequired);
+        _appendCpuReasonHint(
+          sb,
+          plan,
+          suppressRuntimeNotice: offer != null || _gpuRestartRequired,
+        );
         _appendProbeHint(sb, plan);
         return sb.toString();
       case _Phase.loading:

@@ -190,7 +190,10 @@ Future<bool> hasDownloadedMangaUpscaleModel() async {
     kMangaUpscaleSwinScale2x,
     kMangaUpscaleSwinNoise1,
   ]) {
-    if (_mangaUpscaleModelSized(File(p.join(dir.path, model.fileName)), model)) {
+    if (_mangaUpscaleModelSized(
+      File(p.join(dir.path, model.fileName)),
+      model,
+    )) {
       return true;
     }
   }
