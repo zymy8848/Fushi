@@ -9,8 +9,16 @@ library;
 
 import 'dart:async';
 
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform;
 import 'package:material_ui/material_ui.dart';
-import 'package:fushi_asr_core/asr_core.dart' show AsrAudioProfile;
+import 'package:fushi_asr_core/asr_core.dart'
+    show
+        AsrAccelerationPreference,
+        AsrAudioProfile,
+        AsrTranscribePlan,
+        OnnxExecutionProvider,
+        asrModelPackFor;
 import 'package:fushi_engine/ai/ai_provider_config.dart';
 import 'package:fushi_engine/model_assets/model_asset_manager.dart';
 import 'package:fushi_engine/media/video/subtitle/asr_proofread/ai_text_completer.dart'
@@ -34,6 +42,8 @@ import 'package:path/path.dart' as p;
 
 import 'package:fushi/src/ai/ai_web_search_consent.dart';
 import 'package:fushi/src/ai/ai_failure_text.dart';
+import 'package:fushi/src/asr_host/gpu_acceleration.dart';
+import 'package:fushi/src/asr_host/gpu_fallback_text.dart';
 import 'package:fushi/src/media/video/subtitle/app_video_subtitle_service.dart';
 import 'package:fushi/src/media/video/subtitle/video_subtitle_glossary_page.dart';
 import 'package:fushi/src/media/video/subtitle/video_subtitle_glossary_selector.dart';
@@ -477,6 +487,9 @@ class _VideoSubtitleGenerateSheetState extends State<VideoSubtitleGenerateSheet>
 
   /// 识别模型是否已下载；null = 还在查。
   bool? _modelReady;
+  AsrTranscribePlan? _asrPlan;
+  GpuAccelerationStatus? _gpuStatus;
+  int? _vramBudgetBytes;
   String? _planError;
   ModelAssetProgress? _asrDownload;
   String? _asrDownloadError;
@@ -542,6 +555,7 @@ class _VideoSubtitleGenerateSheetState extends State<VideoSubtitleGenerateSheet>
       // 回来前拿错的素材查 / 下模型。
       _audioProfile = null;
       _modelReady = null;
+      _asrPlan = null;
       _planError = null;
       _asrDownloadError = null;
       _existing = const <String>{};
@@ -576,6 +590,7 @@ class _VideoSubtitleGenerateSheetState extends State<VideoSubtitleGenerateSheet>
       _separateVocals = on;
       _audioProfile = null;
       _modelReady = null;
+      _asrPlan = null;
       _planError = null;
       _asrDownloadError = null;
     });
@@ -653,12 +668,38 @@ class _VideoSubtitleGenerateSheetState extends State<VideoSubtitleGenerateSheet>
       );
       if (!mounted || key != _planKey) return;
       setState(() => _audioProfile = profile);
-      final bool ready = await _service.asrModelPort.isReady(
+      final AsrTranscribePlan? plan = await _service.asrModelPort.plan(
         language: key.language,
         audioProfile: profile,
       );
+      final bool ready =
+          plan?.modelReady ??
+          await _service.asrModelPort.isReady(
+            language: key.language,
+            audioProfile: profile,
+          );
+      GpuAccelerationStatus? gpuStatus;
+      int? vramBudget;
+      if (plan != null &&
+          defaultTargetPlatform == TargetPlatform.windows &&
+          isGpuRuntimeSupported) {
+        try {
+          gpuStatus = await gpuAccelerationStatus();
+          if (plan.expectedProvider == OnnxExecutionProvider.cpu &&
+              plan.availableProviders.isNotEmpty) {
+            vramBudget = await queryWindowsGpuMemoryBudgetBytes();
+          }
+        } on Object {
+          // 仅用于后端诊断展示，失败不拦模型状态。
+        }
+      }
       if (mounted && key == _planKey) {
-        setState(() => _modelReady = ready);
+        setState(() {
+          _asrPlan = plan;
+          _gpuStatus = gpuStatus;
+          _vramBudgetBytes = vramBudget;
+          _modelReady = ready;
+        });
       }
     } catch (error) {
       if (mounted && key == _planKey) {
@@ -1323,14 +1364,23 @@ class _VideoSubtitleGenerateSheetState extends State<VideoSubtitleGenerateSheet>
     if (_planError != null) return _hint(_planError!, error: true);
     if (ready == null) return const FushiLinearProgressIndicator();
     if (ready) {
-      return _hint(
-        zh
-            ? t.video_subtitle_ai_model_ready_zh
-            : t.video_subtitle_ai_model_ready,
-        key: const ValueKey<String>('video-subtitle-ai-model-ready'),
+      final Widget? backendHint = _asrBackendHint();
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: 4,
+        children: <Widget>[
+          _hint(
+            zh
+                ? t.video_subtitle_ai_model_ready_zh
+                : t.video_subtitle_ai_model_ready,
+            key: const ValueKey<String>('video-subtitle-ai-model-ready'),
+          ),
+          if (backendHint != null) backendHint,
+        ],
       );
     }
     final ModelAssetProgress? progress = _asrDownload;
+    final Widget? backendHint = _asrBackendHint();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
@@ -1339,6 +1389,10 @@ class _VideoSubtitleGenerateSheetState extends State<VideoSubtitleGenerateSheet>
               ? t.video_subtitle_ai_model_missing_zh
               : t.video_subtitle_ai_model_missing,
         ),
+        if (backendHint != null) ...<Widget>[
+          const SizedBox(height: 4),
+          backendHint,
+        ],
         const SizedBox(height: 8),
         FushiOutlinedButton.icon(
           key: const ValueKey<String>('video-subtitle-ai-model-download'),
@@ -1349,6 +1403,31 @@ class _VideoSubtitleGenerateSheetState extends State<VideoSubtitleGenerateSheet>
         if (progress != null) _downloadProgress(progress),
         if (_asrDownloadError != null) _hint(_asrDownloadError!, error: true),
       ],
+    );
+  }
+
+  Widget? _asrBackendHint() {
+    final AsrTranscribePlan? plan = _asrPlan;
+    if (plan == null) return null;
+    final AsrAudioProfile profile = _profileGuess;
+    final String? cpuReason = asrCpuSelectionHint(
+      plan: plan,
+      pack: asrModelPackFor(plan.language, profile: profile),
+      preference: AsrAccelerationPreference.auto,
+      isMacOS: defaultTargetPlatform == TargetPlatform.macOS,
+      gpuStatus: _gpuStatus,
+      vramBudgetBytes: _vramBudgetBytes,
+    );
+    final String text = plan.expectedProvider == OnnxExecutionProvider.cpu
+        ? (cpuReason != null
+              ? t.gpu_backend_cpu_with_reason(reason: cpuReason)
+              : t.gpu_backend_running_on(backend: 'CPU'))
+        : t.gpu_backend_running_on(
+            backend: onnxProviderLabel(plan.expectedProvider),
+          );
+    return _hint(
+      text,
+      key: const ValueKey<String>('video-subtitle-ai-model-backend'),
     );
   }
 

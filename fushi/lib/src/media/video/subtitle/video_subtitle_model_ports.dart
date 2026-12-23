@@ -48,6 +48,12 @@ abstract interface class VideoSubtitleAsrModelPort {
     AsrAudioProfile audioProfile = AsrAudioProfile.mixedAudio,
   });
 
+  /// 查询识别模型的规划信息（实际后端、变体等）；测试假体不覆写时返回 null。
+  Future<AsrTranscribePlan?> plan({
+    VideoSubtitleLanguage language = VideoSubtitleLanguage.japanese,
+    AsrAudioProfile audioProfile = AsrAudioProfile.mixedAudio,
+  }) async => null;
+
   /// 下载缺失的模型文件；流结束 = 已就绪（装完已复核）。失败以异常结束流，被别处
   /// 取消以 [ModelAssetCancelled] 结束。
   ///
@@ -75,18 +81,29 @@ class AppVideoSubtitleAsrModelPort implements VideoSubtitleAsrModelPort {
   ModelAssetManager get _assets => assets ?? modelAssets;
 
   @override
-  Future<bool> isReady({
+  Future<AsrTranscribePlan?> plan({
     VideoSubtitleLanguage language = VideoSubtitleLanguage.japanese,
     AsrAudioProfile audioProfile = AsrAudioProfile.mixedAudio,
   }) async {
     final AsrTranscriptionService service = createAsrTranscriptionService(
       audioProfile: audioProfile,
     );
-    final AsrTranscribePlan plan = await service.plan(
+    return service.plan(
       language: language.asrLanguage,
       preference: AsrAccelerationPreference.auto,
     );
-    return plan.modelReady;
+  }
+
+  @override
+  Future<bool> isReady({
+    VideoSubtitleLanguage language = VideoSubtitleLanguage.japanese,
+    AsrAudioProfile audioProfile = AsrAudioProfile.mixedAudio,
+  }) async {
+    final AsrTranscribePlan? result = await plan(
+      language: language,
+      audioProfile: audioProfile,
+    );
+    return result?.modelReady ?? false;
   }
 
   @override

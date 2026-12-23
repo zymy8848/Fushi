@@ -310,7 +310,7 @@
   "audiobook_transcribe_export_saved": "Subtitle file saved",
   "audiobook_transcribe_failed": "Transcription failed: $error",
   "audiobook_transcribe_fallback": "GPU unavailable, fell back to CPU: $reason",
-  "audiobook_transcribe_gpu_description": "Speeds up transcription. Not bundled with the app: it is downloaded together with a speech model, matched to your graphics card.",
+  "audiobook_transcribe_gpu_description": "Accelerates local ONNX models (speech transcription, manga AI upscale, music analysis, panel detection). Not bundled; downloaded on demand for your GPU.",
   "audiobook_transcribe_gpu_detected_cuda": "Detected $name: CUDA (fastest)",
   "audiobook_transcribe_gpu_detected_directml": "No CUDA-capable NVIDIA card: DirectML",
   "audiobook_transcribe_gpu_detected_none": "No usable graphics card: CPU only",

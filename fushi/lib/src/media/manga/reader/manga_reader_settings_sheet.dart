@@ -3,11 +3,14 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart'
     show LengthLimitingTextInputFormatter, TextInputFormatter;
+import 'package:fushi/src/asr_host/gpu_fallback_text.dart';
 import 'package:fushi/src/media/manga/manga_reader_preferences.dart';
 import 'package:fushi/src/media/manga/manga_reading_mode.dart';
 import 'package:fushi/src/media/manga/manga_swipe_thresholds.dart';
 import 'package:fushi/src/media/manga/manga_view_prefs.dart';
 import 'package:fushi/src/media/manga/reader/manga_reader_settings_panel_kit.dart';
+import 'package:fushi/src/media/manga/reader/manga_upscale_controller.dart'
+    show MangaUpscaleActivation, MangaUpscaleService;
 import 'package:fushi/src/reader/reader_desktop_chrome.dart'
     show
         ReaderSideSheet,
@@ -973,6 +976,53 @@ class _MangaReaderSettingsSheetState extends State<MangaReaderSettingsSheet>
           options: _options(d),
           selected: selected,
           onChanged: onChanged,
+        ),
+      );
+    }
+    if (d.key == 'aiUpscale') {
+      return _modified(
+        d.key,
+        ValueListenableBuilder<MangaUpscaleActivation?>(
+          valueListenable: MangaUpscaleService.instance.status,
+          builder:
+              (BuildContext context, MangaUpscaleActivation? activation, _) {
+                final String? backendNote =
+                    selected != 'off' && activation != null
+                    ? computeBackendStatusLine(
+                        backend: activation.backend,
+                        fallbackReason: activation.fallbackReason,
+                        detail: activation.fallbackDetail,
+                        missingRuntime: activation.missingRuntime,
+                      )
+                    : null;
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    MangaPanelChoiceRow<String>(
+                      title: d.title,
+                      icon: _rowIcon(d.key),
+                      options: _options(d),
+                      selected: selected,
+                      onChanged: onChanged,
+                    ),
+                    if (backendNote != null)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+                        child: Text(
+                          backendNote,
+                          key: const ValueKey<String>(
+                            'manga_reader_ai_upscale_backend',
+                          ),
+                          style: Theme.of(context).textTheme.bodySmall
+                              ?.copyWith(
+                                color: fushiNeutralSecondaryForeground(context),
+                              ),
+                        ),
+                      ),
+                  ],
+                );
+              },
         ),
       );
     }

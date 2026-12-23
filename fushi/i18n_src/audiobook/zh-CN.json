@@ -310,7 +310,7 @@
   "audiobook_transcribe_export_saved": "字幕文件已导出",
   "audiobook_transcribe_failed": "转录失败：$error",
   "audiobook_transcribe_fallback": "GPU 不可用，已回退到 CPU：$reason",
-  "audiobook_transcribe_gpu_description": "加速转录。不随安装包附带，下载语音模型时按显卡自动一起下载。",
+  "audiobook_transcribe_gpu_description": "加速本机 ONNX 模型（语音转录、漫画超分、音乐分析、分镜检测）。不随安装包附带，按显卡按需下载。",
   "audiobook_transcribe_gpu_detected_cuda": "检测到 $name：使用 CUDA（最快）",
   "audiobook_transcribe_gpu_detected_directml": "没有支持 CUDA 的 NVIDIA 显卡：使用 DirectML",
   "audiobook_transcribe_gpu_detected_none": "没有可用的显卡：只用 CPU",

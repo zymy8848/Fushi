@@ -6,6 +6,7 @@ import 'package:fushi_asr_onnx_ffi/asr_onnx_ffi.dart' show CudaDevice;
 import 'package:fushi_engine/model_assets/model_asset_manager.dart';
 
 import 'package:fushi/src/asr_host/gpu_acceleration.dart';
+import 'package:fushi/src/asr_host/gpu_fallback_text.dart';
 import 'package:fushi/src/asr_host/gpu_runtime_pack.dart';
 import 'package:fushi/src/model_assets/app_model_assets.dart';
 import 'package:fushi/src/utils/components/glass/fushi_icon.dart';
@@ -125,9 +126,43 @@ class _GpuAccelerationSettingsCardState
       GpuRuntimeKind.cuda => t.audiobook_transcribe_gpu_detected_cuda(
         name: card?.name ?? 'NVIDIA',
       ),
-      GpuRuntimeKind.directml => t.audiobook_transcribe_gpu_detected_directml,
+      GpuRuntimeKind.directml => () {
+        final GpuIneligibilityDiagnosis cudaDiag = diagnoseCudaIneligibility(
+          detection,
+        );
+        if (cudaDiag.reason == GpuIneligibleReason.nvidiaDriverTooOld &&
+            cudaDiag.deviceName != null &&
+            cudaDiag.driverCudaVersionLabel != null) {
+          return t.gpu_detected_nvidia_driver_fallback(
+            name: cudaDiag.deviceName!,
+            version: cudaDiag.driverCudaVersionLabel!,
+          );
+        }
+        if (cudaDiag.reason == GpuIneligibleReason.nvidiaGpuTooOld &&
+            cudaDiag.deviceName != null &&
+            cudaDiag.maxSmLabel != null) {
+          return t.gpu_detected_nvidia_arch_fallback(
+            name: cudaDiag.deviceName!,
+            sm: cudaDiag.maxSmLabel!,
+          );
+        }
+        if (detection.adapterName != null &&
+            detection.adapterName!.isNotEmpty) {
+          return t.gpu_detected_directml_named(name: detection.adapterName!);
+        }
+        return t.audiobook_transcribe_gpu_detected_directml;
+      }(),
       null => t.audiobook_transcribe_gpu_detected_none,
     };
+  }
+
+  String _unsupportedText(GpuAccelerationStatus status) {
+    final GpuDetection? d = status.detection;
+    if (d == null) return t.audiobook_transcribe_gpu_unsupported;
+    final String text = gpuIneligibilityText(
+      diagnoseGpuIneligibility(status.preference, d),
+    );
+    return text.isEmpty ? t.audiobook_transcribe_gpu_unsupported : text;
   }
 
   @override
@@ -231,7 +266,7 @@ class _GpuAccelerationSettingsCardState
                         target == null) ...<Widget>[
                       const SizedBox(height: 4),
                       Text(
-                        t.audiobook_transcribe_gpu_unsupported,
+                        _unsupportedText(status),
                         style: type.bodySmall.copyWith(color: cs.error),
                       ),
                     ],

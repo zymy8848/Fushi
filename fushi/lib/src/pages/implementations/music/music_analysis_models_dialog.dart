@@ -12,6 +12,7 @@ import 'package:fushi/src/media/music/analysis/music_audio_analysis_models.dart'
 import 'package:material_ui/material_ui.dart';
 
 import 'package:fushi/i18n/strings.g.dart';
+import 'package:fushi/src/asr_host/gpu_fallback_text.dart';
 import 'package:fushi/src/media/music/analysis/music_audio_analysis_service.dart'
     show MusicAnalysisModelState, MusicAudioAnalysisService;
 import 'package:fushi/src/utils/components/fushi_m3e_overlays.dart'
@@ -102,6 +103,33 @@ class MusicAnalysisModelsDialog extends StatelessWidget {
                 key: const ValueKey<String>('music_analysis_models_state'),
                 style: text.bodyMedium,
               ),
+              if (m.backend != null) ...<Widget>[
+                const SizedBox(height: 6),
+                Text(
+                  computeBackendStatusLine(
+                    backend: m.backend!,
+                    fallbackReason: m.backendFallbackReason,
+                    detail: m.backendDetail,
+                    missingRuntime: m.missingRuntime,
+                  ),
+                  key: const ValueKey<String>('music_analysis_models_backend'),
+                  style: text.bodySmall?.copyWith(
+                    color: m.backendFallbackReason != null
+                        ? Theme.of(context).colorScheme.onSurfaceVariant
+                        : Theme.of(context).colorScheme.primary,
+                  ),
+                ),
+              ],
+              if (m.modelWarning != null && !m.downloading) ...<Widget>[
+                const SizedBox(height: 6),
+                Text(
+                  musicAnalysisModelWarningText(m.modelWarning!),
+                  key: const ValueKey<String>('music_analysis_models_warning'),
+                  style: text.bodySmall?.copyWith(
+                    color: Theme.of(context).colorScheme.error,
+                  ),
+                ),
+              ],
               if (!m.installed && !m.downloading) ...<Widget>[
                 FushiTextButton(
                   onPressed: () async {
